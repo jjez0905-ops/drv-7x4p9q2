@@ -547,6 +547,22 @@
             } else {
                 btn.className = "text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 p-1.5 rounded-lg text-slate-300 flex items-center justify-center transition active:scale-95";
             }
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
+        }
+
+        function openApiKeyModal() {
+            const modal = document.getElementById('apiKeyModal');
+            const input = document.getElementById('geminiApiKeyInput');
+            if (!modal || !input) return;
+            input.value = getSavedApiKey();
+            input.type = 'password';
+            modal.classList.remove('hidden');
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                window.lucide.createIcons();
+            }
+            setTimeout(() => input.focus(), 50);
         }
 
         function openApiKeyModal() {
@@ -1017,31 +1033,25 @@
    - 只看整張圖片「最左上角狀態列」顯示的時:分數字（例如 3:54、15:54、09:12、21:05）。
    - 直接回傳你看到的純時間文字，例如 "15:54" 或 "3:54"。若完全看不到才回傳 ""。
 
-2. pickupAddress（上車地址／出發地）— 務必填寫：
-   - 尋找畫面中代表「上車／起點／接駕／目前位置／乘客位置」的地址或地標名稱。
-   - 在多數叫車 App 中，這是「兩點路線上方那一行文字」或「第一個圓點（綠/藍/空心圓）旁的文字」。
-   - 如果整張圖只有一個地址或地標，請一律填進 pickupAddress。
-   - 去除「距您 X 公里」、「約 X 分鐘」等非地址文字。
+                    3. dropoffAddress（下車地址／目的地）：
+                       - 尋找畫面中代表「下車／終點／目的地／迄」的地址或地標名稱。
+                       - 在多數叫車 App 中，這是「兩點路線下方那一行文字」或「第二個圓點（紅/橘/方塊）旁的文字」。
+                       - 若畫面寫「未輸入／未指定／尚未設定」，請回傳 ""。
 
-3. dropoffAddress（下車地址／目的地）：
-   - 尋找畫面中代表「下車／終點／目的地／迄」的地址或地標名稱。
-   - 在多數叫車 App 中，這是「兩點路線下方那一行文字」或「第二個圓點（紅/橘/方塊）旁的文字」。
-   - 若畫面寫「未輸入／未指定／尚未設定」，請回傳 ""。
-                const headers = { 'Content-Type': 'application/json' };
-                if (isNewFormatKey) {
-                    headers['x-goog-api-key'] = apiKey;
-                }
+                    4. fare（車資金額，純數字）：
+                       - 若畫面有明確顯示車資或預估金額，回傳數字；沒有則回傳 0。`;
 
-                const response = await fetch(apiUrl, {
-                    method: 'POST',
-                    headers,
-                    body: JSON.stringify(payload)
-                });
-
-                if (!response.ok) {
-                    const errData = await response.json().catch(() => ({}));
-                    throw new Error(errData.error?.message || `API 請求失敗: ${response.status}`);
-                }
+                // 完整組裝 Gemini API payload（避免先前遺漏導致 ReferenceError）
+                const payload = {
+                    contents: [{
+                        role: 'user',
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: uploadedImageMimeType,
+                                    data: uploadedImageBase64
+                                }
                             }
                         ]
                     }],
@@ -1059,14 +1069,20 @@
                     }
                 };
 
+                const headers = { 'Content-Type': 'application/json' };
+                if (isNewFormatKey) {
+                    headers['x-goog-api-key'] = apiKey;
+                }
+
                 const response = await fetch(apiUrl, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify(payload)
                 });
 
                 if (!response.ok) {
-                    throw new Error(`API 請求失敗: ${response.status}`);
+                    const errData = await response.json().catch(() => ({}));
+                    throw new Error(errData.error?.message || `API 請求失敗: ${response.status}`);
                 }
 
                 const result = await response.json();
