@@ -1,0 +1,1551 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>計程車載客資料庫與數據分析系統</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Inter 字體與 Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- 載入 Lucide 圖示 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        /* 自訂捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* 隱藏檔案輸入框 */
+        input[type="file"] {
+            display: none;
+        }
+        /* 卡片陰影與過渡 */
+        .card-shadow {
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+        }
+        .tab-active {
+            border-bottom: 3px solid #2563eb;
+            color: #2563eb;
+            font-weight: 700;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col pb-12">
+
+    <!-- 頂部整合儀表板：左側今日戰績與即時淨時薪 / 右側累積數據與狀態按鈕 -->
+    <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+        <div class="max-w-7xl mx-auto px-3 py-2.5">
+            <!-- 上排：標題 + 右上角開工狀態按鈕 -->
+            <div class="flex items-center justify-between gap-2 mb-2">
+                <div class="flex items-center gap-2">
+                    <div class="bg-amber-400 text-slate-900 p-1.5 rounded-lg font-bold">
+                        <i data-lucide="car-taxi-front" class="w-5 h-5"></i>
+                    </div>
+                    <div class="flex items-baseline gap-2">
+                        <h1 class="text-base font-bold leading-tight">今日戰績</h1>
+                        <p class="text-[11px] text-slate-400 hidden sm:inline" id="headerDateDisplay">載入中...</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="openShiftModal()" id="mobileStatusBadge" class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 rounded-lg text-amber-400 font-bold flex items-center gap-1 transition active:scale-95">
+                        <i data-lucide="clock" class="w-3.5 h-3.5"></i> <span>休息中</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 下排：左右分欄整合 (左：即時淨時薪 / 右：累積趟數與收入) -->
+            <div class="grid grid-cols-12 gap-2 items-stretch">
+                <!-- 左側：即時淨時薪計算 (帶顏色邊框提示) -->
+                <div id="hourlyRateCard" class="col-span-5 bg-slate-800/80 rounded-xl px-3 py-2 border-l-4 border-slate-500 transition-colors duration-300 flex flex-col justify-center">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] text-slate-400 font-semibold flex items-center gap-1">
+                            <i data-lucide="gauge" class="w-3 h-3"></i> 淨時薪
+                        </span>
+                        <span id="hourlyRateBadge" class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-700 text-slate-300">
+                            等待累積
+                        </span>
+                    </div>
+                    <div class="flex items-baseline gap-1 mt-0.5">
+                        <span id="hourlyRateValue" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">$0</span>
+                        <span class="text-[10px] text-slate-400">/時</span>
+                    </div>
+                    <span id="hourlyCalcFormula" class="text-[9px] text-slate-400 truncate mt-0.5">淨收 $0 ÷ 0.00h</span>
+                </div>
+
+                <!-- 右側：累積趟數/工時 與 總收入/淨收入 -->
+                <div class="col-span-7 bg-slate-800/80 rounded-xl px-3 py-2 flex flex-col justify-center gap-1.5 text-xs">
+                    <div class="flex items-center justify-between border-b border-slate-700/70 pb-1">
+                        <span class="text-slate-400 text-[10px]">累積趟數 / 工時</span>
+                        <span class="font-bold text-sm">
+                            <span id="totalTripsDisplay" class="text-white">0</span><span class="text-[10px] font-normal text-slate-400">趟</span>
+                            <span class="text-slate-600 mx-1">/</span>
+                            <span id="totalHoursDisplay" class="text-amber-400">0.00</span><span class="text-[10px] font-normal text-slate-400">時</span>
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-400 text-[10px]">總收入 / 淨實收</span>
+                        <span class="font-bold text-sm">
+                            <span id="totalGrossDisplay" class="text-slate-300">$0</span>
+                            <span class="text-slate-600 mx-1">/</span>
+                            <span id="totalNetDisplay" class="text-emerald-400">$0</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="max-w-7xl mx-auto px-4 pt-3 w-full flex-grow">
+
+        <!-- 分頁選單 (緊接在頂部整合儀表板下方) -->
+        <div class="bg-white rounded-t-2xl border-b border-slate-200 px-2 sm:px-4 flex overflow-x-auto no-scrollbar card-shadow mb-4">
+            <button onclick="switchTab('record')" id="tabBtn-record" class="tab-active flex items-center gap-2 px-4 py-3.5 text-sm whitespace-nowrap transition hover:text-blue-600">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i> 新增載客 / AI辨識
+            </button>
+            <button onclick="switchTab('history')" id="tabBtn-history" class="flex items-center gap-2 px-4 py-3.5 text-sm text-slate-600 whitespace-nowrap transition hover:text-blue-600">
+                <i data-lucide="history" class="w-4 h-4"></i> 歷史紀錄 (<span id="tabHistoryCount">0</span>)
+            </button>
+            <button onclick="switchTab('analytics')" id="tabBtn-analytics" class="flex items-center gap-2 px-4 py-3.5 text-sm text-slate-600 whitespace-nowrap transition hover:text-blue-600">
+                <i data-lucide="bar-chart-3" class="w-4 h-4"></i> 數據分析與熱區
+            </button>
+        </div>
+
+        <!-- 分頁 1：新增載客 / AI 辨識 -->
+        <section id="tabContent-record" class="space-y-4">
+            <div class="max-w-3xl mx-auto">
+                <!-- 載客資料輸入表單 (已整合截圖辨識小按鈕) -->
+                <div class="bg-white rounded-2xl p-5 card-shadow">
+                    <div class="flex justify-between items-center gap-2 mb-4">
+                        <h3 class="font-bold text-slate-800 flex items-center gap-2 whitespace-nowrap">
+                            <i data-lucide="file-edit" class="w-5 h-5 text-emerald-600"></i> 行程資料登錄
+                        </h3>
+                        <div class="flex items-center gap-2">
+                            <!-- 紅圈處整合：上傳截圖並自動 AI 辨識小按鈕 -->
+                            <label for="screenshotInput" id="compactAiUploadBtn" class="cursor-pointer bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition active:scale-95 shadow-sm whitespace-nowrap">
+                                <i data-lucide="scan-line" class="w-3.5 h-3.5"></i> <span>截圖辨識</span>
+                            </label>
+                            <input type="file" id="screenshotInput" accept="image/*" onchange="handleImageUpload(event)">
+
+                            <button type="button" onclick="resetForm()" class="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1 whitespace-nowrap">
+                                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> 重置表單
+                            </button>
+                        </div>
+                    </div>
+
+                    <form id="tripForm" onsubmit="saveTrip(event)" class="space-y-4">
+                        <!-- 車隊平台與金額 (快捷大按鈕版) -->
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1.5">車隊平台 (點一下快速切換)</label>
+                                <input type="hidden" id="platformSelect" value="大都會現金">
+                                <div id="platformQuickButtons" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                    <button type="button" onclick="selectPlatform('大都會現金')" data-platform="大都會現金" class="platform-btn px-3 py-2.5 rounded-xl border-2 border-blue-600 bg-blue-600 text-white text-sm font-bold transition active:scale-95 text-center shadow-sm">
+                                        大都會現金 <span class="block text-[10px] font-normal opacity-85">0%</span>
+                                    </button>
+                                    <button type="button" onclick="selectPlatform('大都會信用卡')" data-platform="大都會信用卡" class="platform-btn px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 text-sm font-bold transition active:scale-95 text-center hover:border-blue-300">
+                                        大都會刷卡 <span class="block text-[10px] font-normal text-slate-400">3%</span>
+                                    </button>
+                                    <button type="button" onclick="selectPlatform('賴車隊')" data-platform="賴車隊" class="platform-btn px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 text-sm font-bold transition active:scale-95 text-center hover:border-blue-300">
+                                        賴車隊 <span class="block text-[10px] font-normal text-slate-400">0%</span>
+                                    </button>
+                                    <button type="button" onclick="selectPlatform('優喜車隊')" data-platform="優喜車隊" class="platform-btn px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 text-sm font-bold transition active:scale-95 text-center hover:border-blue-300">
+                                        優喜車隊 <span class="block text-[10px] font-normal text-slate-400">0%</span>
+                                    </button>
+                                    <button type="button" onclick="selectPlatform('台灣大車隊')" data-platform="台灣大車隊" class="platform-btn px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 text-sm font-bold transition active:scale-95 text-center hover:border-blue-300">
+                                        台灣大車隊 <span class="block text-[10px] font-normal text-slate-400">15%</span>
+                                    </button>
+                                    <button type="button" onclick="selectPlatform('送貨服務')" data-platform="送貨服務" class="platform-btn px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 text-sm font-bold transition active:scale-95 text-center hover:border-amber-400">
+                                        送貨服務 <span class="block text-[10px] font-normal text-slate-400">簡易 0%</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1.5">車資金額 (手續費前)</label>
+                                <div class="relative mb-2">
+                                    <span class="absolute left-3.5 top-3 text-slate-500 font-bold text-base">$</span>
+                                    <input type="number" id="grossFareInput" oninput="updateNetFarePreview()" required min="1" placeholder="輸入或點下方快選" class="w-full bg-slate-50 border border-slate-300 rounded-xl pl-8 pr-24 py-3 text-lg font-extrabold focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <span id="netFarePreview" class="absolute right-3 top-3 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg">實收 $0</span>
+                                </div>
+                                <div class="grid grid-cols-6 gap-1.5">
+                                    <button type="button" onclick="addFareAmount(50)" class="py-2 rounded-lg bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-xs transition">+50</button>
+                                    <button type="button" onclick="addFareAmount(100)" class="py-2 rounded-lg bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-xs transition">+100</button>
+                                    <button type="button" onclick="addFareAmount(200)" class="py-2 rounded-lg bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-xs transition">+200</button>
+                                    <button type="button" onclick="addFareAmount(300)" class="py-2 rounded-lg bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-800 font-bold text-xs transition">+300</button>
+                                    <button type="button" onclick="addFareAmount(500)" class="py-2 rounded-lg bg-purple-100 hover:bg-purple-200 active:scale-95 text-purple-800 font-bold text-xs transition">+500</button>
+                                    <button type="button" onclick="clearFareAmount()" class="py-2 rounded-lg bg-red-50 hover:bg-red-100 active:scale-95 text-red-600 font-bold text-xs transition">清零</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 非送貨服務時顯示的詳細欄位 -->
+                        <div id="rideDetailsSection" class="space-y-4">
+                            <!-- 時間設定 -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">叫車/上車時間 (AI 統一讀左上角)</label>
+                                    <input type="datetime-local" id="pickupTimeInput" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1 flex justify-between">
+                                        <span>下車時間 (儲存時自動帶入當前)</span>
+                                    </label>
+                                    <input type="datetime-local" id="dropoffTimeInput" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                </div>
+                            </div>
+
+                            <!-- 上下車地址與對調按鈕 -->
+                            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 relative">
+                                <div class="grid grid-cols-1 gap-3 pr-10">
+                                    <div>
+                                        <label class="block text-xs font-semibold text-blue-600 mb-1">上車地址 / 熱區</label>
+                                        <input type="text" id="pickupAddressInput" placeholder="例如：台北市信義區松壽路12號" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-semibold text-orange-600 mb-1">下車地址 / 熱區</label>
+                                        <input type="text" id="dropoffAddressInput" placeholder="例如：新北市板橋區縣民大道二段" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500">
+                                    </div>
+                                </div>
+                                <!-- 上下車對調按鈕 -->
+                                <button type="button" onclick="swapAddresses()" title="對調上下車地址" class="absolute right-2.5 top-1/2 -translate-y-1/2 bg-white border border-slate-300 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-300 p-2 rounded-full shadow-sm transition active:scale-90">
+                                    <i data-lucide="arrow-up-down" class="w-5 h-5"></i>
+                                </button>
+                            </div>
+
+                            <!-- 特殊標籤 -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1.5">特殊標籤</label>
+                                <div class="flex flex-wrap gap-2">
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="specialTag" value="無" checked class="peer sr-only">
+                                        <span class="px-4 py-1.5 rounded-lg border border-slate-300 text-sm font-medium peer-checked:bg-slate-800 peer-checked:text-white peer-checked:border-slate-800 transition inline-block">無</span>
+                                    </label>
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="specialTag" value="7" class="peer sr-only">
+                                        <span class="px-4 py-1.5 rounded-lg border border-slate-300 text-sm font-medium peer-checked:bg-blue-600 peer-checked:text-white peer-checked:border-blue-600 transition inline-block">7</span>
+                                    </label>
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="specialTag" value="8" class="peer sr-only">
+                                        <span class="px-4 py-1.5 rounded-lg border border-slate-300 text-sm font-medium peer-checked:bg-purple-600 peer-checked:text-white peer-checked:border-purple-600 transition inline-block">8</span>
+                                    </label>
+                                    <label class="cursor-pointer">
+                                        <input type="radio" name="specialTag" value="9" class="peer sr-only">
+                                        <span class="px-4 py-1.5 rounded-lg border border-slate-300 text-sm font-medium peer-checked:bg-amber-500 peer-checked:text-white peer-checked:border-amber-500 transition inline-block">9</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 備註欄位 -->
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">行程簡述 / 備註 (系統會自動標記肥單與回頭客)</label>
+                            <input type="text" id="notesInput" placeholder="選填，例如：客人趕高鐵" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+
+                        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl text-base shadow-md transition active:scale-[0.98] flex items-center justify-center gap-2">
+                            <i data-lucide="save" class="w-5 h-5"></i> 儲存行程 (自動以當前時間下車)
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+        <!-- 分頁 2：歷史紀錄 -->
+        <section id="tabContent-history" class="hidden space-y-4">
+            <div class="bg-white rounded-2xl p-5 card-shadow">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+                    <div>
+                        <h3 class="font-bold text-slate-800 text-lg">歷史載客紀錄</h3>
+                        <p class="text-xs text-slate-500">點擊任一列即可彈出詳細視窗進行檢視或編輯</p>
+                    </div>
+                    <!-- 匯入/匯出/清空按鈕 -->
+                    <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+                        <button onclick="exportToExcelTSV()" class="flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> 匯出 Excel (TSV)
+                        </button>
+                        <button onclick="exportToJSON()" class="flex-1 sm:flex-none bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                            <i data-lucide="download" class="w-4 h-4"></i> 備份 JSON
+                        </button>
+                        <label for="importJsonInput" class="flex-1 sm:flex-none cursor-pointer bg-slate-700 hover:bg-slate-800 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                            <i data-lucide="upload" class="w-4 h-4"></i> 匯入 JSON
+                        </label>
+                        <input type="file" id="importJsonInput" accept=".json" onchange="importFromJSON(event)">
+                        <button onclick="confirmClearAll()" class="flex-1 sm:flex-none bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i> 清空
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 表格容器 -->
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left text-sm whitespace-nowrap">
+                        <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                            <tr>
+                                <th class="px-4 py-3">時間</th>
+                                <th class="px-4 py-3">車隊 / 標籤</th>
+                                <th class="px-4 py-3">上下車路線 (熱區)</th>
+                                <th class="px-4 py-3 text-right">實收金額</th>
+                                <th class="px-4 py-3 text-center">客載/空車</th>
+                                <th class="px-4 py-3">系統自動分析備註</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyTableBody" class="divide-y divide-slate-100">
+                            <!-- 動態產生內容 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 分頁 3：數據分析與熱區 -->
+        <section id="tabContent-analytics" class="hidden space-y-5">
+            <!-- 上方關鍵指標卡片 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white rounded-2xl p-4 card-shadow border border-slate-100">
+                    <p class="text-xs text-slate-500 font-medium">平均單趟效益 ($/分)</p>
+                    <p id="statAvgPerMin" class="text-2xl font-extrabold text-blue-600 mt-1">$0.0</p>
+                    <p class="text-xs text-slate-400 mt-1">實收車資 ÷ 載客分鐘</p>
+                </div>
+                <div class="bg-white rounded-2xl p-4 card-shadow border border-slate-100">
+                    <p class="text-xs text-slate-500 font-medium">平均空車等待時間</p>
+                    <p id="statAvgDeadhead" class="text-2xl font-extrabold text-amber-500 mt-1">0 <span class="text-sm font-normal">分</span></p>
+                    <p class="text-xs text-slate-400 mt-1">下客後到接下一單</p>
+                </div>
+                <div class="bg-white rounded-2xl p-4 card-shadow border border-slate-100">
+                    <p class="text-xs text-slate-500 font-medium">熱門上車時段</p>
+                    <p id="statHotHour" class="text-2xl font-extrabold text-emerald-600 mt-1">--:00</p>
+                    <p class="text-xs text-slate-400 mt-1">接單頻率最高</p>
+                </div>
+                <div class="bg-white rounded-2xl p-4 card-shadow border border-slate-100">
+                    <p class="text-xs text-slate-500 font-medium">偵測到回頭客路線</p>
+                    <p id="statRepeatCount" class="text-2xl font-extrabold text-purple-600 mt-1">0 <span class="text-sm font-normal">組</span></p>
+                    <p class="text-xs text-slate-400 mt-1">相同上下車 ≥ 3 次</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <!-- 空車黑洞識別 -->
+                <div class="bg-white rounded-2xl p-5 card-shadow">
+                    <h3 class="font-bold text-slate-800 flex items-center gap-2 mb-1">
+                        <i data-lucide="alert-triangle" class="w-5 h-5 text-red-500"></i> 空車黑洞識別
+                    </h3>
+                    <p class="text-xs text-slate-500 mb-4">下客後平均空車時長最長的區域。若在這些區域下客，建議立即移動至高需求熱點。</p>
+                    <div id="deadheadBlackholeList" class="space-y-3">
+                        <p class="text-sm text-slate-400 text-center py-6">尚無足夠數據進行分析</p>
+                    </div>
+                </div>
+
+                <!-- 熱門上車熱區統計 -->
+                <div class="bg-white rounded-2xl p-5 card-shadow">
+                    <h3 class="font-bold text-slate-800 flex items-center gap-2 mb-1">
+                        <i data-lucide="flame" class="w-5 h-5 text-orange-500"></i> 熱門上車熱區與效益
+                    </h3>
+                    <p class="text-xs text-slate-500 mb-4">統計最常接單的行政區/熱區及其平均單趟實收金額。</p>
+                    <div id="hotPickupZonesList" class="space-y-3">
+                        <p class="text-sm text-slate-400 text-center py-6">尚無足夠數據進行分析</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 上下車矩陣 (Hot Zone A -> B) -->
+            <div class="bg-white rounded-2xl p-5 card-shadow">
+                <h3 class="font-bold text-slate-800 flex items-center gap-2 mb-1">
+                    <i data-lucide="network" class="w-5 h-5 text-blue-600"></i> 上下車熱區矩陣 (熱區 A → 熱區 B)
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">分析高頻率路線組合與效益，協助預測下客後的潛在需求方向。</p>
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                            <tr>
+                                <th class="px-4 py-2.5">上車熱區 (A)</th>
+                                <th class="px-4 py-2.5">下車熱區 (B)</th>
+                                <th class="px-4 py-2.5 text-center">趟數</th>
+                                <th class="px-4 py-2.5 text-right">平均車資</th>
+                                <th class="px-4 py-2.5 text-right">平均效益 ($/分)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="matrixTableBody" class="divide-y divide-slate-100">
+                            <tr><td colspan="5" class="text-center py-6 text-slate-400">尚無足夠路線數據</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 開工時間設定彈窗 (整點 :00 / 半小時 :30 快速分割) -->
+    <div id="shiftModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 bg-slate-900 text-white flex justify-between items-center">
+                <h3 class="font-bold flex items-center gap-2"><i data-lucide="clock" class="w-5 h-5 text-amber-400"></i> 開工與工時設定</h3>
+                <button type="button" onclick="closeShiftModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 space-y-4">
+                <div class="bg-slate-50 rounded-xl p-3 flex items-center justify-between border border-slate-200">
+                    <div>
+                        <p class="text-xs text-slate-500">累積工時 (跨日)</p>
+                        <p id="currentShiftHours" class="text-xl font-extrabold text-slate-800">0.00 <span class="text-xs font-normal text-slate-500">小時</span></p>
+                    </div>
+                    <button type="button" id="toggleShiftBtn" onclick="toggleShift()" class="px-4 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition flex items-center gap-1.5 shadow-sm">
+                        <i data-lucide="play" class="w-4 h-4"></i> <span>開始跑車</span>
+                    </button>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1.5">開工日期</label>
+                    <input type="date" id="shiftDateInput" onchange="applyShiftStartParts()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">小時 (00-23)</label>
+                        <select id="shiftHourSelect" onchange="applyShiftStartParts()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">分鐘 (半點分割)</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" id="shiftMinBtn00" onclick="selectShiftMinute(0)" class="py-2 rounded-xl border-2 border-blue-600 bg-blue-600 text-white font-bold text-sm transition active:scale-95">:00</button>
+                            <button type="button" id="shiftMinBtn30" onclick="selectShiftMinute(30)" class="py-2 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-sm transition active:scale-95 hover:border-blue-300">:30</button>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="button" onclick="setShiftStartToNowHalf()" class="w-full py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-xs transition active:scale-95 flex items-center justify-center gap-1.5">
+                    <i data-lucide="zap" class="w-4 h-4"></i> 一鍵設為「現在」最接近的整點/半點
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 歷史紀錄詳細檢視/編輯彈窗 -->
+    <div id="detailModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 bg-slate-900 text-white flex justify-between items-center">
+                <h3 class="font-bold flex items-center gap-2"><i data-lucide="edit-3" class="w-4 h-4 text-amber-400"></i> 檢視 / 編輯行程</h3>
+                <button type="button" onclick="closeDetailModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div id="modalBodyContent" class="p-5 space-y-3 max-h-[70vh] overflow-y-auto">
+                <!-- 動態產生編輯表單 -->
+            </div>
+            <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="deleteTripFromModal()" class="text-red-600 hover:text-red-700 font-bold text-sm px-2.5 py-1.5">刪除</button>
+                    <button type="button" onclick="resyncTripFromModal()" class="text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 font-bold text-xs px-3 py-1.5 rounded-lg flex items-center gap-1 transition">
+                        <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> 補傳試算表
+                    </button>
+                </div>
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeDetailModal()" class="px-4 py-1.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-600">取消</button>
+                    <button type="button" onclick="saveTripEditFromModal()" class="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">儲存變更</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 清空確認彈窗 -->
+    <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl w-full max-w-xs p-5 shadow-2xl text-center space-y-4">
+            <div class="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+                <i data-lucide="trash-2" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 class="font-bold text-slate-800">確定清空所有紀錄？</h3>
+                <p class="text-xs text-slate-500 mt-1">清空後無法復原，建議先匯出備份。</p>
+            </div>
+            <div class="flex gap-2">
+                <button type="button" onclick="closeConfirmModal()" class="flex-1 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-600">取消</button>
+                <button type="button" onclick="executeClearAll()" class="flex-1 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold">確定清空</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 提示訊息 Toast -->
+    <div id="toastNotification" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium">
+        <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-blue-400"></i>
+        <span id="toastMessage"></span>
+    </div>
+
+    <script>
+        // --- 車隊平台手續費率 ---
+        const FEE_RATES = {
+            '大都會現金': 0,
+            '大都會信用卡': 0.03,
+            '賴車隊': 0,
+            '優喜車隊': 0,
+            '台灣大車隊': 0.15,
+            '送貨服務': 0
+        };
+        const GOOGLE_SHEETS_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbxkjb-f-sMhplPb-CtPWPwLAMmWSN3330rBW6IP8IcPZUjS6lQoK8ADElTUveXHDIdiTw/exec";
+
+        let trips = [];
+        let shiftState = { isRunning: false, startTime: null };
+        let uploadedImageBase64 = null;
+        let uploadedImageMimeType = 'image/png';
+        let editingTripId = null;
+        let shiftTimerInterval = null;
+
+        // --- IndexedDB 雙重備份 (防止手機閒置清除資料) ---
+        const IDB_NAME = 'TaxiTrackerBackupDB';
+        const IDB_STORE = 'stateStore';
+
+        function openBackupDB() {
+            return new Promise((resolve, reject) => {
+                if (!window.indexedDB) return reject(new Error('不支援 IndexedDB'));
+                const req = indexedDB.open(IDB_NAME, 1);
+                req.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(IDB_STORE)) {
+                        db.createObjectStore(IDB_STORE);
+                    }
+                };
+                req.onsuccess = (e) => resolve(e.target.result);
+                req.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        async function saveBackupToIDB(key, value) {
+            try {
+                const db = await openBackupDB();
+                const tx = db.transaction(IDB_STORE, 'readwrite');
+                tx.objectStore(IDB_STORE).put(value, key);
+            } catch (e) {
+                console.warn('IndexedDB 寫入略過:', e);
+            }
+        }
+
+        async function loadBackupFromIDB(key) {
+            try {
+                const db = await openBackupDB();
+                return new Promise((resolve) => {
+                    const tx = db.transaction(IDB_STORE, 'readonly');
+                    const req = tx.objectStore(IDB_STORE).get(key);
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => resolve(null);
+                });
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function saveShiftState() {
+            try {
+                localStorage.setItem('taxi_shift_state', JSON.stringify(shiftState));
+            } catch (e) {
+                console.warn('localStorage 寫入失敗:', e);
+            }
+            saveBackupToIDB('taxi_shift_state', shiftState);
+        }
+
+        async function loadAllPersistedData() {
+            let lsTrips = null;
+            let lsShift = null;
+            try {
+                const rawTrips = localStorage.getItem('taxi_trips_db');
+                if (rawTrips) lsTrips = JSON.parse(rawTrips);
+            } catch (e) {
+                console.warn('localStorage 行程讀取失敗:', e);
+            }
+            try {
+                const rawShift = localStorage.getItem('taxi_shift_state');
+                if (rawShift) lsShift = JSON.parse(rawShift);
+            } catch (e) {
+                console.warn('localStorage 工時讀取失敗:', e);
+            }
+
+            if (!Array.isArray(lsTrips) || lsTrips.length === 0) {
+                const idbTrips = await loadBackupFromIDB('taxi_trips_db');
+                if (Array.isArray(idbTrips) && idbTrips.length > 0) {
+                    lsTrips = idbTrips;
+                    try { localStorage.setItem('taxi_trips_db', JSON.stringify(idbTrips)); } catch (e) {}
+                    showToast(`已從安全備份還原 ${idbTrips.length} 筆紀錄`, 'success');
+                }
+            }
+            if (!lsShift || !lsShift.startTime) {
+                const idbShift = await loadBackupFromIDB('taxi_shift_state');
+                if (idbShift) {
+                    lsShift = idbShift;
+                    try { localStorage.setItem('taxi_shift_state', JSON.stringify(idbShift)); } catch (e) {}
+                }
+            }
+
+            trips = Array.isArray(lsTrips) ? lsTrips : [];
+            shiftState = lsShift || { isRunning: false, startTime: null };
+        }
+
+        // --- 初始化 ---
+        window.onload = async function () {
+            lucide.createIcons();
+            updateHeaderDate();
+            await loadAllPersistedData();
+            initShiftUI();
+            resetForm();
+            renderAll();
+
+            document.addEventListener('visibilitychange', async () => {
+                if (document.visibilityState === 'visible') {
+                    await loadAllPersistedData();
+                    updateHeaderDate();
+                    initShiftUI();
+                    renderAll();
+                }
+            });
+            window.addEventListener('pageshow', async () => {
+                await loadAllPersistedData();
+                updateHeaderDate();
+                initShiftUI();
+                renderAll();
+            });
+        };
+
+        function updateHeaderDate() {
+            const now = new Date();
+            const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+            document.getElementById('headerDateDisplay').textContent = now.toLocaleDateString('zh-TW', options);
+        }
+
+        // --- 工具函式 ---
+        function formatDateTimeLocal(dateObj) {
+            const pad = n => String(n).padStart(2, '0');
+            return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+        }
+
+        function extractHotZone(address) {
+            if (!address || address === '送貨服務') return address || '未知區域';
+            const match = address.match(/(?:台|臺)?[\u4e00-\u9fa5]{2}[縣市][\u4e00-\u9fa5]{1,3}[區鎮鄉市]/);
+            if (match) return match[0];
+            const districtMatch = address.match(/[\u4e00-\u9fa5]{1,3}[區鎮鄉]/);
+            if (districtMatch) return districtMatch[0];
+            return address.substring(0, 6);
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toastNotification');
+            const msgEl = document.getElementById('toastMessage');
+            const iconEl = document.getElementById('toastIcon');
+            msgEl.textContent = message;
+            iconEl.className = 'w-4 h-4 ' + (type === 'success' ? 'text-emerald-400' : type === 'error' ? 'text-red-400' : 'text-blue-400');
+            toast.classList.remove('hidden');
+            setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3000);
+        }
+
+        // --- 分頁切換 ---
+        function switchTab(tabName) {
+            ['record', 'history', 'analytics'].forEach(t => {
+                document.getElementById(`tabContent-${t}`).classList.add('hidden');
+                const btn = document.getElementById(`tabBtn-${t}`);
+                btn.classList.remove('tab-active');
+                btn.classList.add('text-slate-600');
+            });
+            document.getElementById(`tabContent-${tabName}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tabBtn-${tabName}`);
+            activeBtn.classList.add('tab-active');
+            activeBtn.classList.remove('text-slate-600');
+
+            if (tabName === 'analytics') {
+                renderAnalytics();
+            } else if (tabName === 'history') {
+                renderHistoryTable();
+            }
+        }
+
+        // --- 工時與開工控制 ---
+        let selectedShiftMinute = 0;
+
+        function populateShiftHourSelect() {
+            const sel = document.getElementById('shiftHourSelect');
+            if (!sel || sel.options.length > 0) return;
+            for (let h = 0; h < 24; h++) {
+                const opt = document.createElement('option');
+                opt.value = h;
+                opt.textContent = `${String(h).padStart(2, '0')} 時`;
+                sel.appendChild(opt);
+            }
+        }
+
+        function openShiftModal() {
+            populateShiftHourSelect();
+            syncShiftInputsFromState();
+            document.getElementById('shiftModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeShiftModal() {
+            document.getElementById('shiftModal').classList.add('hidden');
+        }
+
+        function syncShiftInputsFromState() {
+            const dateObj = shiftState.startTime ? new Date(shiftState.startTime) : new Date();
+            const pad = n => String(n).padStart(2, '0');
+            const dateInput = document.getElementById('shiftDateInput');
+            const hourSelect = document.getElementById('shiftHourSelect');
+            if (dateInput) dateInput.value = `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`;
+            if (hourSelect) hourSelect.value = dateObj.getHours();
+            selectedShiftMinute = dateObj.getMinutes() >= 30 ? 30 : 0;
+            updateShiftMinButtonsUI();
+        }
+
+        function updateShiftMinButtonsUI() {
+            const btn00 = document.getElementById('shiftMinBtn00');
+            const btn30 = document.getElementById('shiftMinBtn30');
+            if (!btn00 || !btn30) return;
+            if (selectedShiftMinute === 0) {
+                btn00.className = "py-2 rounded-xl border-2 border-blue-600 bg-blue-600 text-white font-bold text-sm transition active:scale-95";
+                btn30.className = "py-2 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-sm transition active:scale-95 hover:border-blue-300";
+            } else {
+                btn30.className = "py-2 rounded-xl border-2 border-blue-600 bg-blue-600 text-white font-bold text-sm transition active:scale-95";
+                btn00.className = "py-2 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 font-bold text-sm transition active:scale-95 hover:border-blue-300";
+            }
+        }
+
+        function selectShiftMinute(min) {
+            selectedShiftMinute = min;
+            updateShiftMinButtonsUI();
+            applyShiftStartParts();
+        }
+
+        function applyShiftStartParts() {
+            const dateVal = document.getElementById('shiftDateInput').value;
+            const hourVal = parseInt(document.getElementById('shiftHourSelect').value, 10) || 0;
+            if (!dateVal) return;
+            const [y, m, d] = dateVal.split('-').map(Number);
+            const newStart = new Date(y, m - 1, d, hourVal, selectedShiftMinute, 0, 0);
+            shiftState.startTime = newStart.toISOString();
+            saveShiftState();
+            updateKPIs();
+            showToast(`開工時間已設為 ${String(hourVal).padStart(2, '0')}:${String(selectedShiftMinute).padStart(2, '0')}`, 'info');
+        }
+
+        function setShiftStartToNowHalf() {
+            const now = new Date();
+            const pad = n => String(n).padStart(2, '0');
+            document.getElementById('shiftDateInput').value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+            document.getElementById('shiftHourSelect').value = now.getHours();
+            selectedShiftMinute = now.getMinutes() >= 30 ? 30 : 0;
+            updateShiftMinButtonsUI();
+            applyShiftStartParts();
+        }
+
+        function initShiftUI() {
+            populateShiftHourSelect();
+            syncShiftInputsFromState();
+            const btn = document.getElementById('toggleShiftBtn');
+            const mBadge = document.getElementById('mobileStatusBadge');
+
+            if (shiftState.isRunning) {
+                if (btn) {
+                    btn.innerHTML = `<i data-lucide="square" class="w-4 h-4"></i> <span>結束收工</span>`;
+                    btn.className = "px-4 py-2.5 rounded-xl font-bold text-sm text-white bg-red-600 hover:bg-red-700 active:scale-95 transition flex items-center gap-1.5 shadow-sm";
+                }
+                if (mBadge) {
+                    mBadge.innerHTML = `<i data-lucide="activity" class="w-3.5 h-3.5"></i> <span>執勤中</span>`;
+                    mBadge.className = "text-xs bg-emerald-500/20 border border-emerald-500/40 px-3 py-1 rounded-lg text-emerald-300 font-bold flex items-center gap-1 transition active:scale-95";
+                }
+                startShiftTimer();
+            } else {
+                if (btn) {
+                    btn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i> <span>開始跑車</span>`;
+                    btn.className = "px-4 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 transition flex items-center gap-1.5 shadow-sm";
+                }
+                if (mBadge) {
+                    mBadge.innerHTML = `<i data-lucide="clock" class="w-3.5 h-3.5"></i> <span>休息中</span>`;
+                    mBadge.className = "text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1 rounded-lg text-amber-400 font-bold flex items-center gap-1 transition active:scale-95";
+                }
+                stopShiftTimer();
+            }
+            lucide.createIcons();
+            updateKPIs();
+        }
+
+        function toggleShift() {
+            if (!shiftState.isRunning) {
+                shiftState.isRunning = true;
+                if (!shiftState.startTime) {
+                    shiftState.startTime = new Date().toISOString();
+                }
+                showToast('已開始計時！祝您行車平安、大單不斷', 'success');
+            } else {
+                shiftState.isRunning = false;
+                showToast('已結束本階段計時，辛苦了！', 'info');
+            }
+            saveShiftState();
+            initShiftUI();
+        }
+
+        function getAccumulatedHours() {
+            if (!shiftState.startTime) return 0;
+            const start = new Date(shiftState.startTime).getTime();
+            const now = new Date().getTime();
+            return Math.max(0, (now - start) / (1000 * 60 * 60));
+        }
+
+        function startShiftTimer() {
+            if (shiftTimerInterval) clearInterval(shiftTimerInterval);
+            shiftTimerInterval = setInterval(() => {
+                updateKPIs();
+            }, 30000);
+        }
+
+        function stopShiftTimer() {
+            if (shiftTimerInterval) {
+                clearInterval(shiftTimerInterval);
+                shiftTimerInterval = null;
+            }
+        }
+
+        // --- 表單邏輯 ---
+        function selectPlatform(platformName) {
+            document.getElementById('platformSelect').value = platformName;
+            document.querySelectorAll('.platform-btn').forEach(btn => {
+                const isSelected = btn.getAttribute('data-platform') === platformName;
+                if (isSelected) {
+                    btn.className = "platform-btn px-3 py-2.5 rounded-xl border-2 border-blue-600 bg-blue-600 text-white text-sm font-bold transition active:scale-95 text-center shadow-sm";
+                    const sub = btn.querySelector('span');
+                    if (sub) sub.className = "block text-[10px] font-normal opacity-85";
+                } else {
+                    btn.className = "platform-btn px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-700 text-sm font-bold transition active:scale-95 text-center hover:border-blue-300";
+                    const sub = btn.querySelector('span');
+                    if (sub) sub.className = "block text-[10px] font-normal text-slate-400";
+                }
+            });
+            handlePlatformChange();
+        }
+
+        function addFareAmount(amount) {
+            const input = document.getElementById('grossFareInput');
+            const current = parseFloat(input.value) || 0;
+            input.value = current + amount;
+            updateNetFarePreview();
+        }
+
+        function clearFareAmount() {
+            document.getElementById('grossFareInput').value = '';
+            updateNetFarePreview();
+        }
+
+        function handlePlatformChange() {
+            const platform = document.getElementById('platformSelect').value;
+            const detailsSection = document.getElementById('rideDetailsSection');
+            if (platform === '送貨服務') {
+                detailsSection.classList.add('hidden');
+            } else {
+                detailsSection.classList.remove('hidden');
+            }
+            updateNetFarePreview();
+        }
+
+        function updateNetFarePreview() {
+            const platform = document.getElementById('platformSelect').value;
+            const gross = parseFloat(document.getElementById('grossFareInput').value) || 0;
+            const feeRate = FEE_RATES[platform] || 0;
+            const net = Math.round(gross * (1 - feeRate));
+            document.getElementById('netFarePreview').textContent = `實收 $${net}`;
+        }
+
+        function swapAddresses() {
+            const pInput = document.getElementById('pickupAddressInput');
+            const dInput = document.getElementById('dropoffAddressInput');
+            const temp = pInput.value;
+            pInput.value = dInput.value;
+            dInput.value = temp;
+            showToast('已對調上下車地址', 'info');
+        }
+
+        function resetForm() {
+            document.getElementById('tripForm').reset();
+            const now = new Date();
+            document.getElementById('pickupTimeInput').value = formatDateTimeLocal(now);
+            document.getElementById('dropoffTimeInput').value = formatDateTimeLocal(now);
+            selectPlatform('大都會現金');
+            updateNetFarePreview();
+        }
+
+        // --- AI 圖片上傳與真實辨識 (Gemini API) ---
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            uploadedImageMimeType = file.type || 'image/png';
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const dataUrl = e.target.result;
+                uploadedImageBase64 = dataUrl.split(',')[1];
+                analyzeScreenshotWithAI();
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        }
+
+        async function analyzeScreenshotWithAI() {
+            if (!uploadedImageBase64) return;
+            
+            const uploadBtn = document.getElementById('compactAiUploadBtn');
+            const originalBtnHtml = uploadBtn ? uploadBtn.innerHTML : '';
+            if (uploadBtn) {
+                uploadBtn.classList.add('opacity-75', 'pointer-events-none');
+                uploadBtn.innerHTML = `<div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> <span>辨識中...</span>`;
+            }
+
+            try {
+                const apiKey = "";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+                const now = new Date();
+                const pad = n => String(n).padStart(2, '0');
+                const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
+                const prompt = `請仔細觀察這張手機截圖（台灣計程車派單或叫車畫面），並嚴格按照以下規則擷取資訊，以 JSON 回傳：
+
+1. rawTopLeftTime（手機螢幕最左上角的系統時間）：
+   - 只看整張圖片「最左上角狀態列」顯示的時:分數字（例如 3:54、15:54、09:12、21:05）。
+   - 直接回傳你看到的純時間文字，例如 "15:54" 或 "3:54"。若完全看不到才回傳 ""。
+
+2. pickupAddress（上車地址／出發地）— 務必填寫：
+   - 尋找畫面中代表「上車／起點／接駕／目前位置／乘客位置」的地址或地標名稱。
+   - 在多數叫車 App 中，這是「兩點路線上方那一行文字」或「第一個圓點（綠/藍/空心圓）旁的文字」。
+   - 如果整張圖只有一個地址或地標，請一律填進 pickupAddress。
+   - 去除「距您 X 公里」、「約 X 分鐘」等非地址文字。
+
+3. dropoffAddress（下車地址／目的地）：
+   - 尋找畫面中代表「下車／終點／目的地／迄」的地址或地標名稱。
+   - 在多數叫車 App 中，這是「兩點路線下方那一行文字」或「第二個圓點（紅/橘/方塊）旁的文字」。
+   - 若畫面寫「未輸入／未指定／尚未設定」，請回傳 ""。
+
+4. fare（車資金額）：
+   - 抓取「車資／實收／預估車資／總金額」的純整數數字；若沒有則回傳 0。`;
+
+                const payload = {
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            {
+                                inlineData: {
+                                    mimeType: uploadedImageMimeType,
+                                    data: uploadedImageBase64
+                                }
+                            }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                rawTopLeftTime: { type: "STRING" },
+                                pickupAddress: { type: "STRING" },
+                                dropoffAddress: { type: "STRING" },
+                                fare: { type: "NUMBER" }
+                            }
+                        }
+                    }
+                };
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`API 請求失敗: ${response.status}`);
+                }
+
+                const result = await response.json();
+                const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                if (text) {
+                    const parsed = JSON.parse(text);
+                    const filledFields = [];
+
+                    // 由 JS 直接解析左上角時間 (例如 "3:54"、"15:54"、"下午 3:54")，並依當下時間自動判斷上午/下午
+                    if (parsed.rawTopLeftTime) {
+                        const timeMatch = String(parsed.rawTopLeftTime).match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+                        if (timeMatch) {
+                            let h = parseInt(timeMatch[1], 10);
+                            const m = parseInt(timeMatch[2], 10);
+                            const rawStr = String(parsed.rawTopLeftTime);
+
+                            if (/下午|PM/i.test(rawStr) && h < 12) {
+                                h += 12;
+                            } else if (/上午|AM/i.test(rawStr) && h === 12) {
+                                h = 0;
+                            } else if (!/上午|下午|AM|PM/i.test(rawStr) && h >= 1 && h <= 11) {
+                                // 沒有標示 AM/PM (例如 iPhone 狀態列 12 小時制) 時，依當下時間判斷
+                                const nowHour = now.getHours();
+                                if (nowHour >= 12) {
+                                    // 現在是下午/晚上，優先判斷為 h+12 (但若 h+12 比現在晚超過 2 小時，代表是跨到今天上午的單)
+                                    if (h + 12 <= nowHour + 2) {
+                                        h += 12;
+                                    }
+                                }
+                            }
+
+                            const formatted = `${todayStr}T${pad(h)}:${pad(m)}`;
+                            document.getElementById('pickupTimeInput').value = formatted;
+                            filledFields.push(`時間${pad(h)}:${pad(m)}`);
+                        }
+                    }
+
+                    if (parsed.pickupAddress && parsed.pickupAddress.trim()) {
+                        document.getElementById('pickupAddressInput').value = parsed.pickupAddress.trim();
+                        filledFields.push('上車點');
+                    }
+                    if (parsed.dropoffAddress && parsed.dropoffAddress.trim()) {
+                        document.getElementById('dropoffAddressInput').value = parsed.dropoffAddress.trim();
+                        filledFields.push('下車點');
+                    }
+                    if (parsed.fare && Number(parsed.fare) > 0) {
+                        document.getElementById('grossFareInput').value = Math.round(Number(parsed.fare));
+                        updateNetFarePreview();
+                        filledFields.push(`金額$${Math.round(Number(parsed.fare))}`);
+                    }
+                    if (filledFields.length > 0) {
+                        showToast(`AI 已填入：${filledFields.join('、')}`, 'success');
+                    } else {
+                        showToast('AI 未辨識到明顯欄位，請確認截圖是否包含時間與地址', 'error');
+                    }
+                } else {
+                    throw new Error('未能解析出文字結果');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('AI 辨識失敗，請手動輸入或重試', 'error');
+            } finally {
+                if (uploadBtn) {
+                    uploadBtn.classList.remove('opacity-75', 'pointer-events-none');
+                    uploadBtn.innerHTML = originalBtnHtml;
+                    lucide.createIcons();
+                }
+            }
+        }
+
+        // --- 儲存行程 ---
+        function saveTrip(event) {
+            event.preventDefault();
+            const platform = document.getElementById('platformSelect').value;
+            const grossFare = parseFloat(document.getElementById('grossFareInput').value) || 0;
+            const feeRate = FEE_RATES[platform] || 0;
+            const netFare = Math.round(grossFare * (1 - feeRate));
+            const notes = document.getElementById('notesInput').value.trim();
+
+            const now = new Date();
+            let pickupTime, dropoffTime, pickupAddress, dropoffAddress, tag, rideMinutes;
+
+            if (platform === '送貨服務') {
+                pickupTime = now.toISOString();
+                dropoffTime = now.toISOString();
+                pickupAddress = '送貨服務';
+                dropoffAddress = '送貨服務';
+                tag = '無';
+                rideMinutes = 0;
+            } else {
+                const pTimeVal = document.getElementById('pickupTimeInput').value;
+                pickupTime = pTimeVal ? new Date(pTimeVal).toISOString() : now.toISOString();
+                dropoffTime = now.toISOString();
+                pickupAddress = document.getElementById('pickupAddressInput').value.trim() || '未填寫';
+                dropoffAddress = document.getElementById('dropoffAddressInput').value.trim() || '未填寫';
+                const checkedTag = document.querySelector('input[name="specialTag"]:checked');
+                tag = checkedTag ? checkedTag.value : '無';
+
+                const diffMs = new Date(dropoffTime).getTime() - new Date(pickupTime).getTime();
+                rideMinutes = Math.max(1, Math.round(diffMs / 60000));
+            }
+
+            let deadheadMinutes = 0;
+            if (trips.length > 0 && platform !== '送貨服務') {
+                const lastTrip = trips[0];
+                const lastDrop = new Date(lastTrip.dropoffTime).getTime();
+                const thisPick = new Date(pickupTime).getTime();
+                if (thisPick > lastDrop) {
+                    deadheadMinutes = Math.round((thisPick - lastDrop) / 60000);
+                }
+            }
+
+            const newTrip = {
+                id: 'trip_' + Date.now(),
+                platform,
+                grossFare,
+                netFare,
+                pickupTime,
+                dropoffTime,
+                pickupAddress,
+                dropoffAddress,
+                pickupZone: extractHotZone(pickupAddress),
+                dropoffZone: extractHotZone(dropoffAddress),
+                rideMinutes,
+                deadheadMinutes,
+                tag,
+                notes
+            };
+
+            trips.unshift(newTrip);
+            trips.sort((a, b) => new Date(b.pickupTime) - new Date(a.pickupTime));
+            saveToStorage();
+            syncTripToGoogleSheets(newTrip);
+            resetForm();
+            renderAll();
+            showToast(`已儲存 $${netFare} (${platform})`, 'success');
+        }
+
+        async function syncTripToGoogleSheets(trip) {
+            if (!GOOGLE_SHEETS_WEBHOOK_URL) return;
+            try {
+                const p = new Date(trip.pickupTime);
+                const d = new Date(trip.dropoffTime);
+                const payload = {
+                    date: `${p.getFullYear()}/${p.getMonth() + 1}/${p.getDate()}`,
+                    netFare: trip.netFare,
+                    perMin: trip.rideMinutes > 0 ? (trip.netFare / trip.rideMinutes).toFixed(1) : '0',
+                    pickupAddress: trip.pickupAddress,
+                    dropoffAddress: trip.dropoffAddress,
+                    rideMinutes: trip.rideMinutes,
+                    deadheadMinutes: trip.deadheadMinutes,
+                    pickupTimeStr: `${String(p.getHours()).padStart(2, '0')}:${String(p.getMinutes()).padStart(2, '0')}`,
+                    dropoffTimeStr: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+                    notes: trip.notes || '',
+                    platform: trip.platform,
+                    grossFare: trip.grossFare
+                };
+
+                await fetch(GOOGLE_SHEETS_WEBHOOK_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(payload)
+                });
+                showToast('已同步寫入 Google 試算表', 'success');
+            } catch (err) {
+                console.error('Google Sheets 同步失敗:', err);
+                showToast('試算表同步失敗，資料已先存於本機', 'error');
+            }
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem('taxi_trips_db', JSON.stringify(trips));
+            } catch (e) {
+                console.warn('localStorage 行程寫入失敗:', e);
+            }
+            saveBackupToIDB('taxi_trips_db', trips);
+        }
+
+        function getRouteCounts() {
+            const counts = {};
+            trips.forEach(t => {
+                if (t.platform === '送貨服務') return;
+                const key = `${t.pickupAddress}|${t.dropoffAddress}`;
+                counts[key] = (counts[key] || 0) + 1;
+            });
+            return counts;
+        }
+
+        function getAutoBadges(trip, routeCounts) {
+            const badges = [];
+            if (trip.netFare >= 500) {
+                badges.push('<span class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-bold text-[11px]">🔥 強力肥單</span>');
+            } else if (trip.netFare >= 300) {
+                badges.push('<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-bold text-[11px]">💰 肥單</span>');
+            }
+            if (trip.platform !== '送貨服務') {
+                const key = `${trip.pickupAddress}|${trip.dropoffAddress}`;
+                if (routeCounts[key] >= 3) {
+                    badges.push('<span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-bold text-[11px]">⭐ 回頭客</span>');
+                }
+            }
+            return badges.join(' ');
+        }
+
+        function renderAll() {
+            updateKPIs();
+            renderHistoryTable();
+            renderAnalytics();
+        }
+
+        function updateKPIs() {
+            const totalTrips = trips.length;
+            const totalGross = trips.reduce((sum, t) => sum + t.grossFare, 0);
+            const totalNet = trips.reduce((sum, t) => sum + t.netFare, 0);
+            const hours = getAccumulatedHours();
+
+            document.getElementById('totalTripsDisplay').textContent = totalTrips;
+            document.getElementById('tabHistoryCount').textContent = totalTrips;
+            document.getElementById('totalGrossDisplay').textContent = `$${totalGross.toLocaleString()}`;
+            document.getElementById('totalNetDisplay').textContent = `$${totalNet.toLocaleString()}`;
+            document.getElementById('totalHoursDisplay').textContent = hours.toFixed(2);
+            const currentShiftHoursEl = document.getElementById('currentShiftHours');
+            if (currentShiftHoursEl) {
+                currentShiftHoursEl.innerHTML = `${hours.toFixed(2)} <span class="text-xs font-normal text-slate-500">小時</span>`;
+            }
+
+            const hourlyRate = hours > 0.05 ? Math.round(totalNet / hours) : 0;
+            const rateCard = document.getElementById('hourlyRateCard');
+            const rateValue = document.getElementById('hourlyRateValue');
+            const rateBadge = document.getElementById('hourlyRateBadge');
+            const formula = document.getElementById('hourlyCalcFormula');
+
+            rateValue.textContent = `$${hourlyRate}`;
+            formula.textContent = `淨收 $${totalNet} ÷ ${hours.toFixed(2)}h`;
+
+            if (hours <= 0.05 || totalNet === 0) {
+                rateCard.className = "col-span-5 bg-slate-800/80 rounded-xl px-3 py-2 border-l-4 border-slate-500 transition-colors duration-300 flex flex-col justify-center";
+                rateValue.className = "text-2xl sm:text-3xl font-extrabold tracking-tight text-white";
+                rateBadge.className = "px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-700 text-slate-300";
+                rateBadge.textContent = "等待累積";
+            } else if (hourlyRate < 300) {
+                rateCard.className = "col-span-5 bg-red-950/50 rounded-xl px-3 py-2 border-l-4 border-red-500 transition-colors duration-300 flex flex-col justify-center";
+                rateValue.className = "text-2xl sm:text-3xl font-extrabold tracking-tight text-red-400";
+                rateBadge.className = "px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-500/20 text-red-300";
+                rateBadge.textContent = "<300";
+            } else if (hourlyRate < 480) {
+                rateCard.className = "col-span-5 bg-emerald-950/50 rounded-xl px-3 py-2 border-l-4 border-emerald-500 transition-colors duration-300 flex flex-col justify-center";
+                rateValue.className = "text-2xl sm:text-3xl font-extrabold tracking-tight text-emerald-400";
+                rateBadge.className = "px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300";
+                rateBadge.textContent = "≈400";
+            } else {
+                rateCard.className = "col-span-5 bg-blue-950/50 rounded-xl px-3 py-2 border-l-4 border-blue-500 transition-colors duration-300 flex flex-col justify-center";
+                rateValue.className = "text-2xl sm:text-3xl font-extrabold tracking-tight text-blue-400";
+                rateBadge.className = "px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/20 text-blue-300";
+                rateBadge.textContent = "≥500";
+            }
+        }
+
+        function renderHistoryTable() {
+            const tbody = document.getElementById('historyTableBody');
+            if (trips.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="text-center py-10 text-slate-400">目前尚無任何載客紀錄，請至「新增載客」分頁登錄。</td></tr>`;
+                return;
+            }
+
+            const routeCounts = getRouteCounts();
+            tbody.innerHTML = trips.map(t => {
+                const pTime = new Date(t.pickupTime);
+                const timeStr = `${pTime.getMonth() + 1}/${pTime.getDate()} ${String(pTime.getHours()).padStart(2, '0')}:${String(pTime.getMinutes()).padStart(2, '0')}`;
+                const tagHtml = t.tag && t.tag !== '無' ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-slate-800 text-white text-[10px]">${t.tag}</span>` : '';
+                const autoBadges = getAutoBadges(t, routeCounts);
+
+                return `
+                    <tr onclick="openDetailModal('${t.id}')" class="hover:bg-blue-50/60 cursor-pointer transition">
+                        <td class="px-4 py-3 text-slate-600 font-medium">${timeStr}</td>
+                        <td class="px-4 py-3">
+                            <span class="font-semibold text-slate-800">${t.platform}</span>${tagHtml}
+                        </td>
+                        <td class="px-4 py-3">
+                            <div class="text-xs text-slate-700 font-medium">${t.pickupZone} → ${t.dropoffZone}</div>
+                            <div class="text-[11px] text-slate-400 truncate max-w-[180px]">${t.pickupAddress}</div>
+                        </td>
+                        <td class="px-4 py-3 text-right">
+                            <div class="font-bold text-emerald-600">$${t.netFare}</div>
+                            <div class="text-[10px] text-slate-400">原 $${t.grossFare}</div>
+                        </td>
+                        <td class="px-4 py-3 text-center text-xs">
+                            <span class="text-blue-600 font-semibold">${t.rideMinutes}分</span>
+                            <span class="text-slate-300 mx-1">/</span>
+                            <span class="text-amber-600">${t.deadheadMinutes}分</span>
+                        </td>
+                        <td class="px-4 py-3">
+                            <div class="flex flex-wrap items-center gap-1">
+                                ${autoBadges}
+                                <span class="text-xs text-slate-500">${t.notes || ''}</span>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderAnalytics() {
+            const validRides = trips.filter(t => t.platform !== '送貨服務');
+            const totalNet = validRides.reduce((s, t) => s + t.netFare, 0);
+            const totalRideMin = validRides.reduce((s, t) => s + (t.rideMinutes || 1), 0);
+            document.getElementById('statAvgPerMin').textContent = validRides.length ? `$${(totalNet / totalRideMin).toFixed(1)}` : '$0.0';
+
+            const deadheads = validRides.filter(t => t.deadheadMinutes > 0);
+            const avgDeadhead = deadheads.length ? Math.round(deadheads.reduce((s, t) => s + t.deadheadMinutes, 0) / deadheads.length) : 0;
+            document.getElementById('statAvgDeadhead').innerHTML = `${avgDeadhead} <span class="text-sm font-normal">分</span>`;
+
+            const hourCounts = {};
+            validRides.forEach(t => {
+                const h = new Date(t.pickupTime).getHours();
+                hourCounts[h] = (hourCounts[h] || 0) + 1;
+            });
+            let hotHour = '--:00';
+            let maxCount = 0;
+            for (const [h, c] of Object.entries(hourCounts)) {
+                if (c > maxCount) { maxCount = c; hotHour = `${String(h).padStart(2, '0')}:00`; }
+            }
+            document.getElementById('statHotHour').textContent = hotHour;
+
+            const routeCounts = getRouteCounts();
+            const repeatRoutes = Object.values(routeCounts).filter(c => c >= 3).length;
+            document.getElementById('statRepeatCount').innerHTML = `${repeatRoutes} <span class="text-sm font-normal">組</span>`;
+
+            const dropoffStats = {};
+            validRides.forEach(t => {
+                if (!dropoffStats[t.dropoffZone]) dropoffStats[t.dropoffZone] = { totalDead: 0, count: 0 };
+                dropoffStats[t.dropoffZone].totalDead += t.deadheadMinutes;
+                dropoffStats[t.dropoffZone].count += 1;
+            });
+            const blackholes = Object.entries(dropoffStats)
+                .map(([zone, st]) => ({ zone, avg: Math.round(st.totalDead / st.count), count: st.count }))
+                .sort((a, b) => b.avg - a.avg)
+                .slice(0, 5);
+
+            const bhContainer = document.getElementById('deadheadBlackholeList');
+            bhContainer.innerHTML = blackholes.length ? blackholes.map(b => `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-red-50/50 border border-red-100">
+                    <div>
+                        <span class="font-bold text-slate-800">${b.zone}</span>
+                        <span class="text-xs text-slate-500 ml-2">(${b.count} 趟下客)</span>
+                    </div>
+                    <span class="text-sm font-bold text-red-600">平均空車 ${b.avg} 分</span>
+                </div>
+            `).join('') : '<p class="text-sm text-slate-400 text-center py-6">尚無足夠數據進行分析</p>';
+
+            const pickupStats = {};
+            validRides.forEach(t => {
+                if (!pickupStats[t.pickupZone]) pickupStats[t.pickupZone] = { totalNet: 0, count: 0 };
+                pickupStats[t.pickupZone].totalNet += t.netFare;
+                pickupStats[t.pickupZone].count += 1;
+            });
+            const hotZones = Object.entries(pickupStats)
+                .map(([zone, st]) => ({ zone, count: st.count, avgFare: Math.round(st.totalNet / st.count) }))
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 5);
+
+            const hzContainer = document.getElementById('hotPickupZonesList');
+            hzContainer.innerHTML = hotZones.length ? hotZones.map(z => `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-orange-50/50 border border-orange-100">
+                    <div>
+                        <span class="font-bold text-slate-800">${z.zone}</span>
+                        <span class="text-xs text-slate-500 ml-2">(${z.count} 趟)</span>
+                    </div>
+                    <span class="text-sm font-bold text-emerald-600">均價 $${z.avgFare}</span>
+                </div>
+            `).join('') : '<p class="text-sm text-slate-400 text-center py-6">尚無足夠數據進行分析</p>';
+
+            const matrix = {};
+            validRides.forEach(t => {
+                const key = `${t.pickupZone}|||${t.dropoffZone}`;
+                if (!matrix[key]) matrix[key] = { p: t.pickupZone, d: t.dropoffZone, count: 0, net: 0, mins: 0 };
+                matrix[key].count += 1;
+                matrix[key].net += t.netFare;
+                matrix[key].mins += (t.rideMinutes || 1);
+            });
+            const matrixRows = Object.values(matrix).sort((a, b) => b.count - a.count).slice(0, 10);
+            const mBody = document.getElementById('matrixTableBody');
+            mBody.innerHTML = matrixRows.length ? matrixRows.map(m => `
+                <tr class="hover:bg-slate-50">
+                    <td class="px-4 py-2.5 font-medium text-blue-700">${m.p}</td>
+                    <td class="px-4 py-2.5 font-medium text-orange-700">${m.d}</td>
+                    <td class="px-4 py-2.5 text-center font-bold">${m.count}</td>
+                    <td class="px-4 py-2.5 text-right text-emerald-600 font-semibold">$${Math.round(m.net / m.count)}</td>
+                    <td class="px-4 py-2.5 text-right text-slate-600">$${(m.net / m.mins).toFixed(1)}</td>
+                </tr>
+            `).join('') : '<tr><td colspan="5" class="text-center py-6 text-slate-400">尚無足夠路線數據</td></tr>';
+        }
+
+        function openDetailModal(id) {
+            const trip = trips.find(t => t.id === id);
+            if (!trip) return;
+            editingTripId = id;
+
+            const body = document.getElementById('modalBodyContent');
+            body.innerHTML = `
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-500 mb-1">車隊平台</label>
+                        <select id="editPlatform" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+                            ${Object.keys(FEE_RATES).map(p => `<option value="${p}" ${trip.platform === p ? 'selected' : ''}>${p}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-500 mb-1">手續費前金額</label>
+                        <input type="number" id="editGross" value="${trip.grossFare}" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-bold">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">上車地址</label>
+                    <input type="text" id="editPickupAddr" value="${trip.pickupAddress}" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">下車地址</label>
+                    <input type="text" id="editDropoffAddr" value="${trip.dropoffAddress}" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs text-slate-500 mb-1">載客時間 (分)</label>
+                        <input type="number" id="editRideMin" value="${trip.rideMinutes}" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-500 mb-1">空車時間 (分)</label>
+                        <input type="number" id="editDeadMin" value="${trip.deadheadMinutes}" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-500 mb-1">備註</label>
+                    <input type="text" id="editNotes" value="${trip.notes || ''}" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm">
+                </div>
+            `;
+            document.getElementById('detailModal').classList.remove('hidden');
+        }
+
+        function closeDetailModal() {
+            document.getElementById('detailModal').classList.add('hidden');
+            editingTripId = null;
+        }
+
+        function saveTripEditFromModal() {
+            const idx = trips.findIndex(t => t.id === editingTripId);
+            if (idx === -1) return;
+
+            const platform = document.getElementById('editPlatform').value;
+            const gross = parseFloat(document.getElementById('editGross').value) || 0;
+            const net = Math.round(gross * (1 - (FEE_RATES[platform] || 0)));
+            const pAddr = document.getElementById('editPickupAddr').value.trim();
+            const dAddr = document.getElementById('editDropoffAddr').value.trim();
+
+            trips[idx] = {
+                ...trips[idx],
+                platform,
+                grossFare: gross,
+                netFare: net,
+                pickupAddress: pAddr,
+                dropoffAddress: dAddr,
+                pickupZone: extractHotZone(pAddr),
+                dropoffZone: extractHotZone(dAddr),
+                rideMinutes: parseInt(document.getElementById('editRideMin').value) || 0,
+                deadheadMinutes: parseInt(document.getElementById('editDeadMin').value) || 0,
+                notes: document.getElementById('editNotes').value.trim()
+            };
+
+            saveToStorage();
+            closeDetailModal();
+            renderAll();
+            showToast('紀錄已更新', 'success');
+        }
+
+        function deleteTripFromModal() {
+            trips = trips.filter(t => t.id !== editingTripId);
+            saveToStorage();
+            closeDetailModal();
+            renderAll();
+            showToast('已刪除此筆紀錄', 'info');
+        }
+
+        async function resyncTripFromModal() {
+            const trip = trips.find(t => t.id === editingTripId);
+            if (!trip) return;
+            await syncTripToGoogleSheets(trip);
+        }
+
+        function exportToExcelTSV() {
+            if (trips.length === 0) {
+                showToast('沒有資料可供匯出', 'error');
+                return;
+            }
+            const header = ['日期', '金額(實收)', '$/min', '上車地址', '下車地址', '客載(分)', '空車(分)', '上車時間', '下車時間', '行程簡述', '車隊平台', '手續費前金額'].join('\t');
+            
+            const rows = trips.map(t => {
+                const p = new Date(t.pickupTime);
+                const d = new Date(t.dropoffTime);
+                const dateStr = `${p.getFullYear()}/${p.getMonth() + 1}/${p.getDate()}`;
+                const pTimeStr = `${String(p.getHours()).padStart(2, '0')}:${String(p.getMinutes()).padStart(2, '0')}`;
+                const dTimeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                const perMin = t.rideMinutes > 0 ? (t.netFare / t.rideMinutes).toFixed(1) : '0';
+
+                return [
+                    dateStr,
+                    t.netFare,
+                    perMin,
+                    t.pickupAddress,
+                    t.dropoffAddress,
+                    t.rideMinutes,
+                    t.deadheadMinutes,
+                    pTimeStr,
+                    dTimeStr,
+                    t.notes || '',
+                    t.platform,
+                    t.grossFare
+                ].join('\t');
+            });
+
+            const tsvContent = '\uFEFF' + [header, ...rows].join('\n');
+            const blob = new Blob([tsvContent], { type: 'text/tab-separated-values;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `載客紀錄_${new Date().toISOString().slice(0, 10)}.tsv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('已匯出 Excel Tab 分隔格式 (.tsv)', 'success');
+        }
+
+        function exportToJSON() {
+            const blob = new Blob([JSON.stringify(trips, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `taxi_backup_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('JSON 備份已下載', 'success');
+        }
+
+        function importFromJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (Array.isArray(imported)) {
+                        trips = imported;
+                        saveToStorage();
+                        renderAll();
+                        showToast(`成功匯入 ${trips.length} 筆紀錄`, 'success');
+                    } else {
+                        throw new Error('格式錯誤');
+                    }
+                } catch (err) {
+                    showToast('匯入失敗，請確認檔案格式正確', 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function confirmClearAll() {
+            document.getElementById('confirmModal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirmModal').classList.add('hidden');
+        }
+
+        function executeClearAll() {
+            trips = [];
+            saveToStorage();
+            closeConfirmModal();
+            renderAll();
+            showToast('所有歷史紀錄已清空', 'info');
+        }
+    </script>
+</body>
+</html>
