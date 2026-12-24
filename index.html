@@ -883,7 +883,8 @@
                 showToast('已開始計時！祝您行車平安、大單不斷', 'success');
             } else {
                 shiftState.isRunning = false;
-                showToast('已結束本階段計時，辛苦了！', 'info');
+                shiftState.startTime = null;
+                showToast('已結束收工，工時已歸零，辛苦了！', 'info');
             }
             saveShiftState();
             initShiftUI();
